@@ -1,0 +1,17 @@
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider"
+testpaths = ["tests"]
+filterwarnings = [
+    'ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning',
+]
+norecursedirs = [
+    ".git",
+    ".venv",
+    ".tmp",
+    "__pycache__",
+    "data",
+    "models",
+    "notebooks",
+    "reports",
+    "pytest-cache-files-*",
+]

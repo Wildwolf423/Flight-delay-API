@@ -4,6 +4,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from src import api
+from src import prediction_service
 
 
 class DummyModel:
@@ -35,11 +36,15 @@ def test_health_endpoint_returns_200() -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    body = response.json()
+    assert body["status"] == "ok"
+    assert "model_available" in body
+    assert body["model_name"] == "flight_delay_model.joblib"
+    assert "model_path" not in body
 
 
 def test_prediction_endpoint_returns_valid_probability(monkeypatch) -> None:
-    monkeypatch.setattr(api, "load_model", lambda: DummyModel())
+    monkeypatch.setattr(prediction_service, "load_model", lambda: DummyModel())
     client = TestClient(api.app)
 
     response = client.post("/predict", json=_sample_payload())

@@ -22,6 +22,9 @@ flight-delay-prediction-api/
   README.md
   requirements.txt
   Dockerfile
+  pyproject.toml
+  .dockerignore
+  .gitattributes
   .gitignore
   data/
     raw/
@@ -39,6 +42,8 @@ flight-delay-prediction-api/
     exploratory_analysis.py
     features.py
     generate_data.py
+    metrics.py
+    prediction_service.py
     schemas.py
     train_model.py
   tests/
@@ -109,53 +114,64 @@ Metrics reported:
 From PowerShell:
 
 ```powershell
-cd "C:\Users\K103815\Desktop\datas\ML cv project\flight_delay_api\flight-delay-prediction-api"
+git clone https://github.com/Wildwolf423/Flight-delay-API.git
+cd Flight-delay-API
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-py -m pip install --upgrade pip
-py -m pip install -r requirements.txt
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
 Generate the dataset:
 
 ```powershell
-py -m src.generate_data
+python -m src.generate_data
 ```
 
 Create exploratory charts:
 
 ```powershell
-py -m src.exploratory_analysis
+python -m src.exploratory_analysis
 ```
 
 Train the model:
 
 ```powershell
-py -m src.train_model
+python -m src.train_model
 ```
 
 Evaluate the saved model:
 
 ```powershell
-py -m src.evaluate_model
+python -m src.evaluate_model
 ```
 
 Run tests:
 
 ```powershell
-pytest
+python -m pytest
 ```
 
 Start the API:
 
 ```powershell
-uvicorn src.api:app --reload
+python -m uvicorn src.api:app --reload
 ```
 
 Open the interactive docs:
 
 ```text
 http://127.0.0.1:8000/docs
+```
+
+Health check response:
+
+```json
+{
+  "status": "ok",
+  "model_available": true,
+  "model_name": "flight_delay_model.joblib"
+}
 ```
 
 ## Example API Request
@@ -180,12 +196,24 @@ Example response:
 
 ## Docker
 
-Build and run:
+The Docker image generates the synthetic dataset and trains the model during build, so the container is ready to serve predictions when it starts.
 
 ```powershell
 docker build -t flight-delay-prediction-api .
 docker run -p 8000:8000 flight-delay-prediction-api
 ```
+
+## Generated Artifacts
+
+The repository intentionally does not commit generated runtime artifacts:
+
+- `data/raw/*.csv`
+- `data/processed/*.csv`
+- `models/*.joblib`
+- `reports/figures/*.png`
+- `reports/*.json`
+
+These files are reproducible with the commands above and are excluded from Git and Docker build context where appropriate.
 
 ## Production Improvements
 

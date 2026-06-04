@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class FlightPredictionRequest(BaseModel):
@@ -41,6 +43,14 @@ class FlightPredictionRequest(BaseModel):
     airport_congestion_score: float = Field(..., ge=0.0, le=1.0)
     crew_change_required: bool
     maintenance_flag: bool
+
+    @field_validator("origin_airport", "destination_airport", "aircraft_type", mode="before")
+    @classmethod
+    def normalize_codes(cls, value: Any) -> Any:
+        """Normalize operational codes before validation and prediction."""
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
 
 
 class FlightPredictionResponse(BaseModel):

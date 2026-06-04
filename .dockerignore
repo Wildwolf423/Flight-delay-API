@@ -1,0 +1,17 @@
+.git/
+.venv/
+.tmp/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+pytest-cache-files-*/
+
+data/raw/*.csv
+data/processed/*.csv
+models/*.joblib
+reports/figures/*.png
+reports/*.json
+
+.env
+.DS_Store
+Thumbs.db

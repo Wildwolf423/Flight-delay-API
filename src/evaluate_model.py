@@ -5,20 +5,14 @@ from __future__ import annotations
 import joblib
 import matplotlib
 import pandas as pd
-from sklearn.metrics import (
-    ConfusionMatrixDisplay,
-    accuracy_score,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
+from sklearn.metrics import ConfusionMatrixDisplay
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from src.config import FIGURES_DIR, MODEL_PATH, TEST_DATA_PATH, ensure_directories
 from src.features import normalize_feature_frame, split_features_target
+from src.metrics import calculate_classification_metrics
 
 
 def evaluate_saved_model() -> dict[str, float]:
@@ -38,13 +32,7 @@ def evaluate_saved_model() -> dict[str, float]:
     y_pred = model.predict(X_test)
     y_probability = model.predict_proba(X_test)[:, 1]
 
-    metrics = {
-        "accuracy": accuracy_score(y_test, y_pred),
-        "precision": precision_score(y_test, y_pred, zero_division=0),
-        "recall": recall_score(y_test, y_pred, zero_division=0),
-        "f1": f1_score(y_test, y_pred, zero_division=0),
-        "roc_auc": roc_auc_score(y_test, y_probability),
-    }
+    metrics = calculate_classification_metrics(y_test, y_pred, y_probability)
 
     display = ConfusionMatrixDisplay.from_predictions(
         y_test,

@@ -8,7 +8,6 @@ import joblib
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
@@ -22,6 +21,7 @@ from src.config import (
 )
 from src.features import build_preprocessor, normalize_feature_frame, split_features_target
 from src.generate_data import generate_flight_data, save_dataset
+from src.metrics import calculate_classification_metrics
 
 
 def _load_or_create_dataset() -> pd.DataFrame:
@@ -68,16 +68,6 @@ def _candidate_models() -> dict[str, Pipeline]:
     }
 
 
-def _evaluate_predictions(y_true: pd.Series, y_pred: list[int], y_probability: list[float]) -> dict[str, float]:
-    return {
-        "accuracy": accuracy_score(y_true, y_pred),
-        "precision": precision_score(y_true, y_pred, zero_division=0),
-        "recall": recall_score(y_true, y_pred, zero_division=0),
-        "f1": f1_score(y_true, y_pred, zero_division=0),
-        "roc_auc": roc_auc_score(y_true, y_probability),
-    }
-
-
 def train_and_select_model() -> tuple[str, Pipeline, pd.DataFrame]:
     """Train all candidates, select the best model, and return metrics."""
     ensure_directories()
@@ -104,7 +94,7 @@ def train_and_select_model() -> tuple[str, Pipeline, pd.DataFrame]:
         pipeline.fit(X_train, y_train)
         y_pred = pipeline.predict(X_test)
         y_probability = pipeline.predict_proba(X_test)[:, 1]
-        metrics = _evaluate_predictions(y_test, y_pred, y_probability)
+        metrics = calculate_classification_metrics(y_test, y_pred, y_probability)
         results.append({"model": model_name, **metrics})
         trained_models[model_name] = pipeline
 

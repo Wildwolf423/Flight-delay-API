@@ -38,6 +38,23 @@ AIRCRAFT_TYPES = {
 }
 
 PEAK_HOURS = {7, 8, 9, 17, 18, 19, 20}
+AIRCRAFT_PROBABILITIES = (0.27, 0.18, 0.27, 0.10, 0.09, 0.09)
+DAY_OF_WEEK_WEIGHTS = (0.95, 1.00, 1.00, 1.05, 1.25, 0.90, 1.15)
+MONTH_WEIGHTS = (0.90, 0.88, 0.96, 1.00, 1.08, 1.15, 1.25, 1.22, 1.06, 1.00, 0.94, 1.10)
+
+DELAY_COEFFICIENTS = {
+    "weather": 22.0,
+    "congestion": 12.0,
+    "previous_leg_delay": 0.34,
+    "short_turnaround": 0.55,
+    "crew_change": 3.5,
+    "peak_departure": 0.75,
+    "weekend": 0.75,
+    "long_route": 0.55,
+}
+MAINTENANCE_DELAY_MEAN = 18.0
+MAINTENANCE_DELAY_STD = 5.0
+
 REQUIRED_COLUMNS = [
     "flight_id",
     "origin_airport",
@@ -95,88 +112,163 @@ def _weather_severity(months: np.ndarray, rng: np.random.Generator) -> np.ndarra
     return np.clip(base + winter_boost + summer_storm_boost + random_weather_system, 0.0, 1.0)
 
 
-def generate_flight_data(
-    n_rows: int = DEFAULT_N_ROWS,
-    random_state: int = RANDOM_STATE,
-) -> pd.DataFrame:
-    """Generate synthetic flight operations data."""
-    rng = np.random.default_rng(random_state)
-    airports = np.array(list(AIRPORTS.keys()))
-    aircraft_types = np.array(list(AIRCRAFT_TYPES.keys()))
+def _validate_row_count(n_rows: int) -> None:
+    if n_rows <= 0:
+        raise ValueError("n_rows must be a positive integer.")
 
-    airport_probabilities = np.array(
-        [AIRPORTS[airport]["congestion"] for airport in airports],
-        dtype=float,
+
+def _normalized(values: list[float] | tuple[float, ...] | np.ndarray) -> np.ndarray:
+    weights = np.array(values, dtype=float)
+    return weights / weights.sum()
+
+
+def _sample_schedule(
+    n_rows: int,
+    rng: np.random.Generator,
+    airports: np.ndarray,
+    aircraft_types: np.ndarray,
+) -> dict[str, np.ndarray]:
+    airport_probabilities = _normalized([AIRPORTS[airport]["congestion"] for airport in airports])
+    hour_weights = _normalized(
+        [0.35 if hour < 5 else 1.75 if hour in PEAK_HOURS else 1.0 for hour in range(24)]
     )
-    airport_probabilities = airport_probabilities / airport_probabilities.sum()
-
-    hour_weights = np.array(
-        [0.35 if hour < 5 else 1.75 if hour in PEAK_HOURS else 1.0 for hour in range(24)],
-        dtype=float,
-    )
-    hour_weights = hour_weights / hour_weights.sum()
-
-    day_weights = np.array([0.95, 1.0, 1.0, 1.05, 1.25, 0.90, 1.15], dtype=float)
-    day_weights = day_weights / day_weights.sum()
-
-    month_weights = np.array([0.90, 0.88, 0.96, 1.00, 1.08, 1.15, 1.25, 1.22, 1.06, 1.00, 0.94, 1.10])
-    month_weights = month_weights / month_weights.sum()
 
     origins = rng.choice(airports, size=n_rows, p=airport_probabilities)
-    destinations = _choose_destinations(origins, rng)
-    aircraft = rng.choice(aircraft_types, size=n_rows, p=[0.27, 0.18, 0.27, 0.10, 0.09, 0.09])
-    hours = rng.choice(np.arange(24), size=n_rows, p=hour_weights)
-    days = rng.choice(np.arange(1, 8), size=n_rows, p=day_weights)
-    months = rng.choice(np.arange(1, 13), size=n_rows, p=month_weights)
+    return {
+        "origins": origins,
+        "destinations": _choose_destinations(origins, rng),
+        "aircraft": rng.choice(aircraft_types, size=n_rows, p=AIRCRAFT_PROBABILITIES),
+        "hours": rng.choice(np.arange(24), size=n_rows, p=hour_weights),
+        "days": rng.choice(np.arange(1, 8), size=n_rows, p=_normalized(DAY_OF_WEEK_WEIGHTS)),
+        "months": rng.choice(np.arange(1, 13), size=n_rows, p=_normalized(MONTH_WEIGHTS)),
+    }
 
+
+def _route_distances_km(
+    origins: np.ndarray,
+    destinations: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
     route_distances = np.array(
-        [haversine_distance_km(origin, destination) for origin, destination in zip(origins, destinations, strict=True)]
+        [
+            haversine_distance_km(origin, destination)
+            for origin, destination in zip(origins, destinations, strict=True)
+        ]
     )
-    route_distances = np.maximum(route_distances * rng.normal(1.04, 0.03, size=n_rows), 120)
+    return np.maximum(route_distances * rng.normal(1.04, 0.03, size=len(origins)), 120)
 
+
+def _previous_leg_delays(n_rows: int, rng: np.random.Generator) -> np.ndarray:
     previous_delay_base = rng.gamma(shape=1.4, scale=7.0, size=n_rows)
     no_delay_mask = rng.random(n_rows) < 0.42
     previous_leg_delay = np.where(no_delay_mask, rng.exponential(scale=1.5, size=n_rows), previous_delay_base)
-    previous_leg_delay = np.clip(previous_leg_delay, 0, 180)
+    return np.clip(previous_leg_delay, 0, 180)
 
+
+def _turnaround_times(aircraft: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     turnaround_means = np.array([AIRCRAFT_TYPES[item]["turnaround_mean"] for item in aircraft])
-    turnaround_time = rng.normal(loc=turnaround_means, scale=12.0, size=n_rows)
-    turnaround_time = np.clip(turnaround_time, 22, 150)
+    turnaround_time = rng.normal(loc=turnaround_means, scale=12.0, size=len(aircraft))
+    return np.clip(turnaround_time, 22, 150)
 
-    weather = _weather_severity(months, rng)
+
+def _airport_congestion_scores(
+    origins: np.ndarray,
+    hours: np.ndarray,
+    days: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
     base_congestion = np.array([AIRPORTS[origin]["congestion"] for origin in origins])
     peak_pressure = np.where(np.isin(hours, list(PEAK_HOURS)), 0.11, 0.0)
     day_pressure = np.where(np.isin(days, [5, 7]), 0.05, 0.0)
-    airport_congestion = np.clip(
-        base_congestion + peak_pressure + day_pressure + rng.normal(0.0, 0.08, size=n_rows),
+    return np.clip(
+        base_congestion + peak_pressure + day_pressure + rng.normal(0.0, 0.08, size=len(origins)),
         0.0,
         1.0,
     )
 
-    crew_change_required = rng.random(n_rows) < np.clip(0.16 + (route_distances > 2500) * 0.14, 0.0, 0.5)
+
+def _operational_flags(
+    aircraft: np.ndarray,
+    route_distances: np.ndarray,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    crew_change_required = rng.random(len(aircraft)) < np.clip(0.16 + (route_distances > 2500) * 0.14, 0.0, 0.5)
     maintenance_probabilities = np.array([AIRCRAFT_TYPES[item]["maintenance_probability"] for item in aircraft])
     maintenance_probabilities = maintenance_probabilities + (route_distances > 3500) * 0.02
-    maintenance_flag = rng.random(n_rows) < maintenance_probabilities
+    maintenance_flag = rng.random(len(aircraft)) < maintenance_probabilities
+    return crew_change_required, maintenance_flag
 
+
+def _delay_minutes(
+    route_distances: np.ndarray,
+    previous_leg_delay: np.ndarray,
+    turnaround_time: np.ndarray,
+    weather: np.ndarray,
+    airport_congestion: np.ndarray,
+    crew_change_required: np.ndarray,
+    maintenance_flag: np.ndarray,
+    hours: np.ndarray,
+    days: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
     short_turnaround_pressure = np.maximum(0, 48 - turnaround_time)
     peak_departure_pressure = np.where(np.isin(hours, list(PEAK_HOURS)), 4.0, 0.0)
     weekend_pressure = np.where(np.isin(days, [5, 7]), 2.0, 0.0)
     long_route_pressure = np.minimum(route_distances / 1_000, 7.0) * 0.8
 
     delay_minutes = (
-        rng.gamma(shape=1.6, scale=2.7, size=n_rows)
-        + weather * 22.0
-        + airport_congestion * 12.0
-        + previous_leg_delay * 0.34
-        + short_turnaround_pressure * 0.55
-        + maintenance_flag.astype(int) * rng.normal(loc=18.0, scale=5.0, size=n_rows)
-        + crew_change_required.astype(int) * 3.5
-        + peak_departure_pressure * 0.75
-        + weekend_pressure * 0.75
-        + long_route_pressure * 0.55
-        + rng.normal(loc=-15.0, scale=7.5, size=n_rows)
+        rng.gamma(shape=1.6, scale=2.7, size=len(route_distances))
+        + weather * DELAY_COEFFICIENTS["weather"]
+        + airport_congestion * DELAY_COEFFICIENTS["congestion"]
+        + previous_leg_delay * DELAY_COEFFICIENTS["previous_leg_delay"]
+        + short_turnaround_pressure * DELAY_COEFFICIENTS["short_turnaround"]
+        + maintenance_flag.astype(int)
+        * rng.normal(loc=MAINTENANCE_DELAY_MEAN, scale=MAINTENANCE_DELAY_STD, size=len(route_distances))
+        + crew_change_required.astype(int) * DELAY_COEFFICIENTS["crew_change"]
+        + peak_departure_pressure * DELAY_COEFFICIENTS["peak_departure"]
+        + weekend_pressure * DELAY_COEFFICIENTS["weekend"]
+        + long_route_pressure * DELAY_COEFFICIENTS["long_route"]
+        + rng.normal(loc=-15.0, scale=7.5, size=len(route_distances))
     )
-    delay_minutes = np.clip(np.round(delay_minutes), 0, 240).astype(int)
+    return np.clip(np.round(delay_minutes), 0, 240).astype(int)
+
+
+def generate_flight_data(
+    n_rows: int = DEFAULT_N_ROWS,
+    random_state: int = RANDOM_STATE,
+) -> pd.DataFrame:
+    """Generate synthetic flight operations data."""
+    _validate_row_count(n_rows)
+    rng = np.random.default_rng(random_state)
+    airports = np.array(list(AIRPORTS.keys()))
+    aircraft_types = np.array(list(AIRCRAFT_TYPES.keys()))
+
+    schedule = _sample_schedule(n_rows, rng, airports, aircraft_types)
+    origins = schedule["origins"]
+    destinations = schedule["destinations"]
+    aircraft = schedule["aircraft"]
+    hours = schedule["hours"]
+    days = schedule["days"]
+    months = schedule["months"]
+
+    route_distances = _route_distances_km(origins, destinations, rng)
+    previous_leg_delay = _previous_leg_delays(n_rows, rng)
+    turnaround_time = _turnaround_times(aircraft, rng)
+    weather = _weather_severity(months, rng)
+    airport_congestion = _airport_congestion_scores(origins, hours, days, rng)
+    crew_change_required, maintenance_flag = _operational_flags(aircraft, route_distances, rng)
+    delay_minutes = _delay_minutes(
+        route_distances,
+        previous_leg_delay,
+        turnaround_time,
+        weather,
+        airport_congestion,
+        crew_change_required,
+        maintenance_flag,
+        hours,
+        days,
+        rng,
+    )
     delay_risk = (delay_minutes >= 15).astype(int)
 
     df = pd.DataFrame(
