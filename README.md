@@ -228,12 +228,3 @@ A production version would add:
 - Batch scoring for daily operations planning.
 - Human-in-the-loop feedback from operations controllers.
 
-## Interview Talking Points
-
-- Why a 15-minute threshold is operationally meaningful in airline delay reporting.
-- How delay propagation from previous aircraft legs affects downstream schedules.
-- Why recall matters when the business cost of missing high-risk flights is high.
-- Why Logistic Regression is a useful baseline before using Random Forest.
-- How preprocessing is packaged with the model to avoid training-serving skew.
-- How FastAPI turns the model into a practical service for operations teams.
-- How synthetic data can encode domain assumptions when real data is unavailable.
